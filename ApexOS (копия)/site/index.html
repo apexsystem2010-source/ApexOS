@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ApexOS 2.0 — хобби-ОС на ассемблере и C</title>
+<meta name="description" content="ApexOS 2.0 — консольная x86_64-ОС с нуля: NASM-загрузчик, freestanding C, RAM-FS, сеть на e1000, текстовая GUI ApexDE и сервер пакетов на Python.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top__inner">
+    <a class="brand" href="#top">
+      <span class="brand__mark" aria-hidden="true"></span>
+      <span class="brand__name">ApexOS</span>
+      <span class="brand__ver">2.0</span>
+    </a>
+    <nav class="nav" aria-label="Разделы сайта">
+      <a href="#boot">Загрузка</a>
+      <a href="#shell">Шелл</a>
+      <a href="#net">Сеть</a>
+      <a href="#desktop">ApexDE</a>
+      <a href="#limits">Ограничения</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero wrap">
+  <div class="hero__text">
+    <p class="kicker">Хобби-ОС · x86_64 · NASM + C</p>
+    <h1>Операционная система,<br>написанная с нуля</h1>
+    <p class="lead">
+      ApexOS 2.0 грузится через Multiboot2, поднимает long mode, стартует ядро на freestanding C,
+      даёт шелл с 63 командами, сеть до сервера пакетов и текстовую оболочку ApexDE.
+      Прототип, а не продукт — с честным списком того, что пока не работает.
+    </p>
+    <div class="hero__actions">
+      <a class="btn btn--primary" href="#build">Собрать и запустить</a>
+      <a class="btn" href="#limits">Что не готово</a>
+    </div>
+    <dl class="stats">
+      <div><dt>команд в шелле</dt><dd>63</dd></div>
+      <div><dt>имён с алиасами</dt><dd>72</dd></div>
+      <div><dt>размер ядра</dt><dd>99 КБ</dd></div>
+      <div><dt>тик таймера</dt><dd>100 Гц</dd></div>
+    </dl>
+  </div>
+
+  <figure class="screen" aria-label="Демонстрация шелла ApexOS">
+    <div class="screen__bar"><i></i><i></i><i></i><span>apex — VGA text 80×25</span></div>
+    <pre class="tty" id="tty" aria-live="polite"><span class="tty__banner">ApexOS 2.0 booting...
+ApexOS 2.0 - x86_64 kernel  |  type 'help' for commands
+RAM-FS is volatile. Use 'apexde' for the desktop.</span>
+
+<span class="tty__prompt">apex:/$</span> <span id="ttyInput">fetch</span><span class="caret"></span></pre>
+    <figcaption>Вывод команды <code>fetch</code>: версия ядра, CPUID-бренд, память из Multiboot2, состояние сети.</figcaption>
+  </figure>
+</section>
+
+<section class="strip">
+  <div class="wrap strip__inner">
+    <span>NASM &amp; Multiboot2</span>
+    <span>C без libc</span>
+    <span>VGA text 0xB8000</span>
+    <span>PS/2 · PIT · e1000</span>
+    <span>Свой TCP/IP</span>
+    <span>GRUB UEFI + Legacy</span>
+  </div>
+</section>
+
+<section id="boot" class="section wrap">
+  <header class="section__head">
+    <h2>Как она загружается</h2>
+    <p>От нажатия Reset до приглашения <code>apex:/$</code> — пять шагов, каждый в своём файле.</p>
+  </header>
+
+  <ol class="steps">
+    <li>
+      <h3>GRUB и заголовок Multiboot2</h3>
+      <p>GRUB находит заголовок <code>0xE85250D6</code> в <code>boot/entry.asm</code>, приводит машину в protected mode и передаёт в EBX указатель на теги Multiboot2.</p>
+      <p class="meta">boot/entry.asm · boot/grub.cfg</p>
+    </li>
+    <li>
+      <h3>Доступ: long mode и таблицы страниц</h3>
+      <p>Вход 32-битный: очистка BSS, identity-map первых 4 ГиБ через 4 PDPT и 2048 страниц по 2 МиБ, включение PAE, EFER.LME и paging, GDT и дальний переход в 64-битный код.</p>
+      <p class="meta">PML4 → 4 PDPT → 2048 × 2 MiB</p>
+    </li>
+    <li>
+      <h3>Ядро на C без libc</h3>
+      <p>Свой <code>kprintf</code>, своя копия строковых функций, IDT на 256 векторов с ASM-стабами, PIC перепрограммирован с 0x08 на 0x20, PIT настроен на 100 Гц.</p>
+      <p class="meta">kernel/lib.c · kernel/interrupts.c · kernel/isr.asm</p>
+    </li>
+    <li>
+      <h3>Драйверы и RAM-FS</h3>
+      <p>PS/2-клавиатура через порт 0x60, COM1 для логов, VGA-консоль с ANSI SGR/CSI и скролл-регионом. Файловая система — дерево узлов в памяти: 256 узлов, 4 КиБ на файл.</p>
+      <p class="meta">drivers/ · tui/vga.c · fs/ramfs.c</p>
+    </li>
+    <li>
+      <h3>Шелл</h3>
+      <p>Разбор argv с кавычками, история на 16 записей, <code>cd</code> с точками <code>.</code> и <code>..</code>, относительные и абсолютные пути.</p>
+      <p class="meta">shell/shell.c</p>
+    </li>
+  </ol>
+</section>
+
+<section id="shell" class="section section--alt">
+  <div class="wrap">
+    <header class="section__head">
+      <h2>Что умеет шелл</h2>
+      <p>Всё это проверено в QEMU. Выберите группу или найдите команду по имени — их 63.</p>
+    </header>
+
+    <div class="shellui">
+      <div class="shellui__top">
+        <div class="chipbar" role="tablist" aria-label="Группы команд">
+          <button class="chip" role="tab" aria-selected="true" data-group="files">Файлы</button>
+          <button class="chip" role="tab" aria-selected="false" data-group="text">Текст</button>
+          <button class="chip" role="tab" aria-selected="false" data-group="system">Система</button>
+          <button class="chip" role="tab" aria-selected="false" data-group="net">Сеть</button>
+          <button class="chip" role="tab" aria-selected="false" data-group="apps">Приложения</button>
+        </div>
+        <label class="cmdsearch">
+          <span class="cmdsearch__icon" aria-hidden="true">/</span>
+          <input id="cmdSearch" type="search" placeholder="поиск: sort, base64, matrix…"
+                 autocomplete="off" aria-label="Поиск команды">
+        </label>
+      </div>
+
+      <div class="cmds" id="cmdList" role="tabpanel" aria-live="polite">
+        <div class="cmd"><code>ls</code><span>содержимое каталога</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="net" class="section wrap">
+  <header class="section__head">
+    <h2>Сеть и сервер пакетов</h2>
+    <p>Интернет для ApexOS — HTTP-сервер на Python, запущенный на хосте. В QEMU гость видит его как <code>10.0.2.2:8080</code>.</p>
+  </header>
+
+  <div class="net">
+    <div class="net__diagram" aria-hidden="true">
+      <div class="node">
+        <strong>ApexOS</strong>
+        <span>10.0.2.15/24</span>
+        <small>e1000 · свой TCP/IP</small>
+      </div>
+      <div class="wire"><span>QEMU user-net</span></div>
+      <div class="node node--host">
+        <strong>Хост</strong>
+        <span>10.0.2.2:8080</span>
+        <small>python3 apex-server.py</small>
+      </div>
+    </div>
+
+    <div class="net__text">
+      <h3>Стек написан вручную</h3>
+      <p>ARP с таблицей, IPv4, ICMP для <code>ping</code>, UDP с хуками для DNS и минимальный TCP-клиент для <code>wget</code> и <code>apm</code>. Драйвер e1000 работает через MMIO BAR0, с кольцами TX/RX и отключением MSI.</p>
+
+      <h3>API сервера</h3>
+      <ul class="api">
+        <li><code>GET /index</code> — каталог <code>name|version|описание</code></li>
+        <li><code>GET /pkg/&lt;name&gt;</code> — тело пакета</li>
+        <li><code>GET /api/packages</code> — тот же каталог в JSON</li>
+        <li><code>GET /hello.txt</code> — проверка связи</li>
+      </ul>
+
+      <p class="status status--warn">
+        <strong>Статус:</strong> драйвер поднимается, MAC и регистры читаются, TX-дескрипторы продвигаются.
+        Но ответ от сервера не приходит: <code>ping 10.0.2.2</code> — таймаут. Это открытый дефект, а не готовая фича.
+      </p>
+    </div>
+  </div>
+
+  <figure class="codeblock">
+    <figcaption>Сеанс в QEMU: что работает и где обрывается</figcaption>
+    <pre><code><span class="c-p">apex:/$</span> ifconfig
+e1000  52:54:00:12:34:56  ip 10.0.2.15/24  gw 10.0.2.2  link up
+<span class="c-p">apex:/$</span> apm list
+<span class="c-e">apm: cannot reach server</span>
+<span class="c-p">apex:/$</span> ping 10.0.2.2
+ping: no reply from 10.0.2.2 (timeout)</code></pre>
+  </figure>
+</section>
+
+<section id="desktop" class="section section--alt">
+  <div class="wrap">
+    <header class="section__head">
+      <h2>ApexDE</h2>
+      <p>Текстовая оболочка в 80×25: панель задач, окно файлов, окно системы, окно команд. Без мыши — только клавиатура.</p>
+    </header>
+
+    <div class="de">
+      <div class="de__frame" role="img" aria-label="Схема экрана ApexDE">
+        <div class="de__bar">
+          <span>ApexOS</span><span class="de__tile de__tile--on">Files</span><span class="de__tile">System</span><span class="de__tile">Shell</span><span class="de__clock">12:34</span>
+        </div>
+        <div class="de__body">
+          <div class="de__win">
+            <p class="de__title">Files — /</p>
+            <p class="de__row de__row--sel">home/</p>
+            <p class="de__row">etc/</p>
+            <p class="de__row">pkgs/</p>
+            <p class="de__row">readme.txt</p>
+          </div>
+          <div class="de__win de__win--wide">
+            <p class="de__title">System</p>
+            <p class="de__row">OS     ApexOS 2.0 x86_64</p>
+            <p class="de__row">Kernel 0.2.0</p>
+            <p class="de__row">RAM    256 MiB usable</p>
+            <p class="de__row">FS     12 nodes</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="keys">
+        <h3>Клавиши</h3>
+        <dl>
+          <div><dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>вниз / вверх по списку</dd></div>
+          <div><dt><kbd>Enter</kbd></dt><dd>открыть каталог или утилиту</dd></div>
+          <div><dt><kbd>b</kbd></dt><dd>на уровень выше</dd></div>
+          <div><dt><kbd>/</kbd></dt><dd>командная строка</dd></div>
+          <div><dt><kbd>q</kbd></dt><dd>выход в шелл</dd></div>
+        </dl>
+        <p class="note">Ввод команд — только ASCII без стрелок: в клавиатурном драйвере пока нет расширенных E0-кодов.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="build" class="section wrap">
+  <header class="section__head">
+    <h2>Собрать у себя</h2>
+    <p>Хост: Arch или CachyOS. Нужны nasm, xorriso и QEMU.</p>
+  </header>
+
+  <div class="build">
+    <div>
+      <h3>Ядро и образ</h3>
+      <pre><code>pacman -S --needed nasm xorriso qemu-system-x86 edk2-ovmf
+make            <span class="c-c"># build/kernel.elf</span>
+make iso        <span class="c-c"># образ для Legacy/CSM</span>
+make server     <span class="c-c"># сервер пакетов на :8080</span>
+make run        <span class="c-c"># QEMU, BIOS</span></code></pre>
+
+      <h3>UEFI-флешка</h3>
+      <pre><code>sudo bash tools/mkefiimg.sh   <span class="c-c"># GPT + FAT32 ESP</span>
+sudo dd if=build/apexos.efi.img \
+  of=/dev/sdX bs=4M conv=fsync status=progress</code></pre>
+      <p class="note"><strong>Осторожно:</strong> <code>/dev/sdX</code> — вся флешка, не раздел. Ошиблись буквой — потеряли диск.</p>
+    </div>
+
+    <div>
+      <h3>Писалка с интерфейсом</h3>
+      <p>Отдельный инструмент на C++/Qt6: выбирает образ и флешку, спрашивает пароль пользователя для sudo, показывает прогресс и журнал <code>dd</code>.</p>
+      <pre><code>cd flasher/build
+qmake6 ../flasher.pro &amp;&amp; make -j8
+./apexos-flasher</code></pre>
+      <p class="note">Пароль передаётся sudo через stdin (<code>-S</code>) и не попадает ни в командную строку, ни в файлы.</p>
+
+      <h3>Что нужно в UEFI</h3>
+      <ul class="checklist">
+        <li>Secure Boot — Disabled</li>
+        <li>CSM / Legacy — Enabled, иначе нет текстового режима</li>
+        <li>USB Legacy Support — Enabled для USB-клавиатуры</li>
+        <li>Загрузка: F11 на ASRock, флешка <code>APEXOS</code></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="limits" class="section section--alt">
+  <div class="wrap">
+    <header class="section__head">
+      <h2>Где она ломается</h2>
+      <p>Правдивый список. Всё остальное на этой странице работает.</p>
+    </header>
+
+    <div class="limits">
+      <article class="limit limit--bad">
+        <h3>Сеть не доходит до сервера</h3>
+        <p>Регистры e1000 читаются, TX-дескрипторы уходят, но ответа нет. Гипотеза: DMA или обработка RX-кольца.</p>
+      </article>
+      <article class="limit">
+        <h3>Только PS/2</h3>
+        <p>USB HID не написан. Без «USB Legacy Support» клавиатура не работает, мыши в системе нет совсем.</p>
+      </article>
+      <article class="limit">
+        <h3>VGA text mode</h3>
+        <p>Вывод идёт в <code>0xB8000</code>. В чистом UEFI без CSM экран останется чёрным: GOP-framebuffer не реализован.</p>
+      </article>
+      <article class="limit">
+        <h3>Нет постоянства</h3>
+        <p>ФС в памяти: 256 узлов, 4 КиБ на файл. Перезагрузка — и всё пропало. Драйвера диска нет.</p>
+      </article>
+      <article class="limit">
+        <h3>Один поток</h3>
+        <p>Нет вытеснения, SMP и userland. <code>ping</code> блокирует шелл на всё время работы.</p>
+      </article>
+      <article class="limit">
+        <h3>e1000 — единственная карта</h3>
+        <p>На платах с Realtek RTL8111 сети не будет: драйвера под неё нет.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section wrap structure">
+  <header class="section__head">
+    <h2>Структура проекта</h2>
+  </header>
+  <pre class="tree"><code>boot/     entry.asm · grub.cfg · grub-efi.cfg · efi/
+kernel/   main.c · lib.c · bootinfo.c · interrupts.c · isr.asm
+drivers/  serial.c · keyboard.c · pic_pit.c · net.c
+tui/      vga.c            <span class="c-c"># ANSI + примитивы окон</span>
+fs/       ramfs.c          <span class="c-c"># дерево путей в памяти</span>
+shell/    shell.c          <span class="c-c"># argv, история, 63 команды</span>
+apps/     fetch.c · net_client.c · text_tools.c · extras.c
+games/    snake.c · pong.c
+desktop/  apexde.c
+server/   apex-server.py   <span class="c-c"># «интернет» ОС</span>
+flasher/  Qt6-писалка на dd
+tools/    flash.sh · mkefiimg.sh
+</code></pre>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot__inner">
+    <p><strong>ApexOS 2.0</strong> — личный проект, не для продакшена. Собрано на NASM и C.</p>
+    <p>Запускается в QEMU; на железе требует Legacy/CSM.</p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

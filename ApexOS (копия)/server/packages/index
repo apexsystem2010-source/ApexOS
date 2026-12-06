@@ -1,0 +1,8 @@
+hello           1.0   Hello world demo package
+fetch           2.0   ApexOS system information utility
+sysinfo         1.1   CPU, memory and filesystem report
+netcheck        1.0   Ping/HTTP connectivity check script
+notes           1.2   Sample text notes for ApexDE
+snake           2.0   Classic snake (bundled in kernel)
+pong            1.0   Two-paddle pong (bundled in kernel)
+readme          1.0   About ApexOS 2.0
